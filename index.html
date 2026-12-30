@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Jarvis the house intelligence</title>
+<meta name="claude:search" content="A voice and text assistant styled as an old-money butler, in the manner of a film-style AI companion. Ask questions, hear spoken replies, set timers and do sums. Animated brass orrery on British racing green, made for iPhone.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=EB+Garamond:wght@400;500&display=swap">
+<style>
+/* Layout: one screen. Letterhead, brass orrery, correspondence, writing desk. Single dark look by choice. */
+:root{color-scheme:dark;--green:#10251c;--deep:#091711;--ivory:#eee5d0;--faded:#a9a68f;--brass:#c2a061;--oxblood:#5e2028;
+--display:"Cormorant Garamond",Didot,Georgia,serif;--body:"EB Garamond",Georgia,serif}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{background:radial-gradient(120% 70% at 50% 22%,#1b3a2c,var(--green) 45%,var(--deep));color:var(--ivory);font:17px/1.45 var(--body)}
+#app{height:100%;display:flex;flex-direction:column;max-width:560px;margin:auto;padding-block:8px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:3px double #c2a06166;padding-bottom:6px}
+h1{margin:0;font:600 26px/1 var(--display);letter-spacing:.2em;text-transform:uppercase}
+header p{margin:2px 0 0;font:italic 500 14px var(--display);color:var(--faded)}
+#clock{text-align:right;font:600 22px/1 var(--display);font-variant-numeric:lining-nums tabular-nums;color:var(--brass)}
+#clock small{display:block;font:italic 500 13px var(--display);color:var(--faded);margin-top:3px}
+#stage{position:relative;flex:0 0 auto;height:min(38%,330px);transition:height .6s cubic-bezier(.2,.7,.2,1)}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation}
+#status{text-align:center;font:italic 500 17px var(--display);color:var(--brass);min-height:25px}
+#log{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding-block:8px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:88%;white-space:pre-wrap;overflow-wrap:anywhere;animation:rise .45s cubic-bezier(.2,.7,.2,1) both;user-select:text;-webkit-user-select:text}
+.you{align-self:flex-end;background:var(--oxblood);padding:6px 13px;border:1px solid #c2a06155}
+.him{align-self:flex-start;background:var(--ivory);color:#1d241d;padding:9px 14px;box-shadow:inset 0 0 0 3px var(--ivory),inset 0 0 0 4px #8a6f3d77}
+@keyframes rise{from{opacity:0;transform:translate3d(0,14px,0)}}
+#chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-block:6px;flex:0 0 auto}
+#chips::-webkit-scrollbar{display:none}
+button{font:600 15px var(--display);letter-spacing:.04em;color:var(--ivory);background:transparent;border:1px solid #c2a06188;border-radius:2px;min-height:40px;padding:6px 14px;white-space:nowrap;touch-action:manipulation;transition:transform .2s,background-color .3s,color .3s}
+button:active{transform:scale(.95)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+button[aria-pressed="true"],#send{background:var(--brass);color:var(--deep)}
+form{display:flex;gap:8px;align-items:center;margin:0}
+input{flex:1;min-width:0;min-height:46px;font:17px var(--body);color:var(--ivory);background:#00000040;border:0;border-bottom:1px solid var(--brass);border-radius:0;padding:8px 6px}
+input::placeholder{color:var(--faded);font-style:italic}
+#mic,#send{min-height:46px;padding-inline:13px}
+#fps{font-size:11px;color:#a9a68f99;text-align:right;font-variant-numeric:tabular-nums;height:15px}
+@media (prefers-reduced-motion:reduce){.msg{animation:none}#stage{transition:none}}
+</style>
+
+<style>body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}*{box-sizing:border-box}</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div><h1>Jarvis</h1><p>at your service</p></div>
+    <button id="voice" aria-pressed="true">Voice on</button>
+    <div id="clock"><span id="time">--:--</span><small id="date"></small></div>
+  </header>
+  <div id="stage"><canvas id="orb" aria-label="Jarvis's brass orrery. Tap to speak."></canvas></div>
+  <div id="status" aria-live="polite">Lighting the lamps…</div>
+  <div id="log" role="log"></div>
+  <div id="chips">
+    <button data-q="What is the time">The hour</button>
+    <button data-q="My tasks">My tasks</button>
+    <button data-q="How long until midnight?">Until midnight</button>
+    <button data-q="Set a timer for 5 minutes">Five-minute timer</button>
+    <button data-q="What is the date">Today</button>
+    <button data-q="Who is Ada Lovelace">A fact</button>
+    <button id="clear">Clear</button>
+    <button id="key">Voice key</button>
+  </div>
+  <form id="form">
+    <button type="button" id="mic" aria-pressed="false" hidden>Wake</button>
+    <input id="text" autocomplete="off" enterkeyhint="send" placeholder="Write to Jarvis…" aria-label="Message">
+    <button id="send">Send</button>
+  </form>
+  <div id="fps"></div>
+</div>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const log=$("log"),input=$("text"),status=$("status"),stage=$("stage");
+const store={get(){try{return JSON.parse(localStorage.getItem("jarvis"))||[]}catch{return[]}},set(v){try{localStorage.setItem("jarvis",JSON.stringify(v.slice(-20)))}catch{}}};
+let turns=[],mode="idle",voiceOn=true,busy=null,rec=null,audio=null,unlocked=false,wake=false,armed=0,lock=null;
+
+const LINES={idle:"Ready. Tap the orrery to speak.",listening:"Listening…",thinking:"One moment, if you please…",speaking:"Speaking. Tap the orrery to hush me."};
+function setMode(m,line){mode=m;status.textContent=line||LINES[m];if(m==="idle"&&wake&&!line)status.textContent="Say \u201cJarvis\u201d and your request."}
+function bubble(who,text){const d=document.createElement("div");d.className="msg "+(who==="user"?"you":"him");d.textContent=text;log.append(d);stage.style.height=innerHeight<700?"20%":"min(27%,240px)";down();return d}
+function down(){log.scrollTop=log.scrollHeight}
+
+/* ---------- orrery: static rings are drawn once, then only rotated ---------- */
+const cv=$("orb"),g=cv.getContext("2d");
+let W=0,H=0,R=0,dpr=1,layers=[];
+function layer(draw){const c=document.createElement("canvas"),s=Math.ceil(R*2.3*dpr);c.width=c.height=s;const x=c.getContext("2d");x.setTransform(dpr,0,0,dpr,s/2,s/2);x.strokeStyle=x.fillStyle="#c2a061";draw(x);return c}
+function ring(x,r,w,a){x.globalAlpha=a;x.lineWidth=w;x.beginPath();x.arc(0,0,r,0,7);x.stroke()}
+function ticks(x,r,n,len,every){x.lineWidth=1;for(let i=0;i<n;i++){const a=i/n*Math.PI*2,l=i%every?len:len*2;x.globalAlpha=i%every?.45:.9;x.beginPath();x.moveTo(Math.cos(a)*r,Math.sin(a)*r);x.lineTo(Math.cos(a)*(r-l),Math.sin(a)*(r-l));x.stroke()}}
+function build(){
+  const b=cv.getBoundingClientRect();if(!b.width||!b.height)return;
+  dpr=Math.min(devicePixelRatio||1,2);W=b.width;H=b.height;cv.width=W*dpr;cv.height=H*dpr;
+  R=Math.max(30,Math.min(W,H)*.45);
+  layers=[
+    layer(x=>{ring(x,R,1.5,.9);ring(x,R*.965,.6,.5);ticks(x,R*.95,120,R*.035,10);
+      x.globalAlpha=.85;x.font=`600 ${Math.max(8,R*.085)}px Didot,Georgia,serif`;x.textAlign="center";x.textBaseline="middle";
+      "XII I II III IV V VI VII VIII IX X XI".split(" ").forEach((n,i)=>{x.save();x.rotate(i*Math.PI/6);x.fillText(n,0,-R*.79);x.restore()})}),
+    layer(x=>{ring(x,R*.66,1,.7);ticks(x,R*.66,48,R*.03,4);for(let i=0;i<4;i++){x.save();x.rotate(i*Math.PI/2);x.globalAlpha=.9;x.beginPath();x.moveTo(0,-R*.72);x.lineTo(R*.025,-R*.66);x.lineTo(0,-R*.6);x.lineTo(-R*.025,-R*.66);x.fill();x.restore()}}),
+    layer(x=>{x.lineWidth=.8;x.globalAlpha=.5;for(let i=0;i<6;i++){x.beginPath();x.ellipse(0,0,R*.52,R*.2,i*Math.PI/6,0,7);x.stroke()}})
+  ];
+}
+new ResizeObserver(build).observe(cv);
+
+const still=matchMedia("(prefers-reduced-motion: reduce)").matches;
+let last=performance.now(),angle=0,energy=.1,speed=.12,boot=still?1:0,frames=0,since=last;
+const TARGET={idle:[.12,.12],listening:[.7,.35],thinking:[.45,1.5],speaking:[1,.4]};
+function frame(now){
+  const dt=Math.min((now-last)/1000,.05);last=now;
+  frames++;if(now-since>=1000){$("fps").textContent=Math.round(frames*1000/(now-since))+" fps";frames=0;since=now}
+  const ease=1-Math.exp(-dt*4),[e,s]=TARGET[mode];
+  energy+=(e-energy)*ease;speed+=(s-speed)*ease;angle+=dt*speed*(still?.15:1);boot=Math.min(1,boot+dt/1.6);
+  if(layers.length){
+    const t=now/1000,open=1-Math.pow(1-boot,3),cx=W/2,cy=H/2;
+    g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);
+    [angle*.25,-angle*.6,angle].forEach((a,i)=>{const c=layers[i],k=.7+.3*open;
+      g.setTransform(dpr*k,0,0,dpr*k,cx*dpr,cy*dpr);g.rotate(a+(1-open)*(i%2?-2:2));g.globalAlpha=open;
+      g.drawImage(c,-c.width/dpr/2,-c.height/dpr/2,c.width/dpr,c.height/dpr)});
+    g.setTransform(dpr,0,0,dpr,cx*dpr,cy*dpr);
+    /* voice ribbon */
+    g.strokeStyle="#eee5d0";g.lineWidth=1.2;
+    for(let j=0;j<3;j++){g.globalAlpha=open*(.55-j*.15);g.beginPath();
+      for(let i=0;i<=72;i++){const a=i/72*Math.PI*2,w=Math.sin(a*5+t*(3+j))*Math.sin(a*3-t*2+j),r=R*(.3+j*.015)+w*R*.085*energy;
+        i?g.lineTo(Math.cos(a)*r,Math.sin(a)*r):g.moveTo(Math.cos(a)*r,Math.sin(a)*r)}
+      g.closePath();g.stroke()}
+    const pulse=1+Math.sin(t*(mode==="speaking"?9:2))*.06*energy;
+    g.globalAlpha=open;g.fillStyle="#5e2028";g.beginPath();g.arc(0,0,R*.23*pulse,0,7);g.fill();
+    g.strokeStyle="#c2a061";g.lineWidth=2;g.stroke();
+    g.fillStyle="#eee5d0";g.font=`italic 500 ${R*.3}px "Cormorant Garamond",Georgia,serif`;g.textAlign="center";g.textBaseline="middle";g.fillText("J",0,R*.015);
+    g.globalAlpha=open;g.fillStyle="#c2a061";const p=angle*2.2;g.beginPath();g.arc(Math.cos(p)*R*.52,Math.sin(p)*R*.52,3,0,7);g.fill();
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* ---------- sound and voice ---------- */
+function unlock(){
+  if(unlocked)return;unlocked=true;
+  try{audio=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}
+  if(window.speechSynthesis){const u=new SpeechSynthesisUtterance(" ");u.volume=0;speechSynthesis.speak(u)}
+}
+function chime(){if(!audio)return;audio.resume();[659,523,784].forEach((f,i)=>{const o=audio.createOscillator(),v=audio.createGain(),t=audio.currentTime+i*.4;o.frequency.value=f;v.gain.setValueAtTime(.2,t);v.gain.exponentialRampToValueAtTime(.001,t+1.4);o.connect(v).connect(audio.destination);o.start(t);o.stop(t+1.5)})}
+let speaking=null;
+const cfg={get(k){try{return localStorage.getItem(k)||""}catch{return""}},set(k,v){try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch{}}};
+/* The key is typed on this device and kept only in this browser. It is never part of the page. */
+function speak(text){
+  if(!voiceOn)return setMode("idle");
+  hush();
+  cfg.get("jarvis-key")?cloud(text):builtIn(text);
+}
+async function cloud(text){
+  const key=cfg.get("jarvis-key"),id=cfg.get("jarvis-voice"),ctl=new AbortController(),me={api:true,ctl};speaking=me;
+  setMode("thinking","Finding my voice…");
+  const openai=key.startsWith("sk-");
+  const limit=setTimeout(()=>ctl.abort(),15000);
+  try{
+    const res=await fetch(openai?"https://api.openai.com/v1/audio/speech":"https://api.elevenlabs.io/v1/text-to-speech/"+encodeURIComponent(id||"JBFqnCBsd6RMkjVDRZzb"),
+      {method:"POST",signal:ctl.signal,headers:openai?{Authorization:"Bearer "+key,"Content-Type":"application/json"}:{"xi-api-key":key,"Content-Type":"application/json"},
+       body:JSON.stringify(openai?{model:"gpt-4o-mini-tts",voice:id||"onyx",input:text}:{text,model_id:"eleven_flash_v2_5"})});
+    if(!res.ok)throw new Error("error "+res.status);
+    const data=await res.arrayBuffer();
+    await audio.resume();
+    const buffer=await new Promise((ok,no)=>audio.decodeAudioData(data,ok,no));
+    if(speaking!==me)return;
+    const src=audio.createBufferSource();src.buffer=buffer;src.connect(audio.destination);me.src=src;
+    src.onended=()=>{if(speaking===me){speaking=null;setMode("idle")}};
+    stopRec();setMode("speaking");src.start();
+  }catch(err){
+    if(speaking!==me)return;speaking=null;
+    builtIn(text,"Voice service failed ("+(err.name==="AbortError"?"timed out":err.message)+"). Using the phone's voice.");
+  }finally{clearTimeout(limit)}
+}
+function builtIn(text,note){
+  if(!window.speechSynthesis)return setMode("idle",note);
+  const u=new SpeechSynthesisUtterance(text),v=speechSynthesis.getVoices();
+  u.voice=v.find(x=>/Daniel|Arthur/.test(x.name))||v.find(x=>x.lang==="en-GB")||null;
+  u.lang="en-GB";u.rate=.98;u.pitch=.9;speaking=u;
+  u.onstart=()=>{if(speaking===u)setMode("speaking",note)};
+  u.onend=u.onerror=()=>{if(speaking===u){speaking=null;if(!busy&&!rec)setMode("idle")}};
+  setMode("idle");speechSynthesis.speak(u);
+}
+function hush(){const s=speaking;speaking=null;if(s&&s.api){s.ctl.abort();try{s.src&&s.src.stop()}catch{}}window.speechSynthesis&&speechSynthesis.cancel()}
+
+/* ---------- things handled on the device ---------- */
+function sum(src){
+  const t=src.match(/\d*\.?\d+|[-+*/()]/g)||[];let i=0;
+  const atom=()=>{const k=t[i++];if(k==="-")return-atom();if(k==="("){const v=add();i++;return v}return parseFloat(k)};
+  const mul=()=>{let v=atom();while(t[i]==="*"||t[i]==="/"){const o=t[i++],n=atom();v=o==="*"?v*n:v/n}return v};
+  const add=()=>{let v=mul();while(t[i]==="+"||t[i]==="-"){const o=t[i++],n=mul();v=o==="+"?v+n:v-n}return v};
+  const v=add();return i>=t.length&&Number.isFinite(v)?+v.toFixed(8):null;
+}
+const tasks={get(){try{return JSON.parse(localStorage.getItem("jarvis-tasks"))||[]}catch{return[]}},set(v){try{localStorage.setItem("jarvis-tasks",JSON.stringify(v))}catch{}}};
+let link=null;
+function errand(q){
+  const s=q.trim().replace(/[?.!]+$/,""),list=tasks.get(),show=l=>l.map((t,i)=>(i+1)+". "+t).join("\n");let m;
+  if(m=s.match(/^(?:add (?:a )?task|add to my (?:list|tasks)|remember to|note down)[:,]? +(.+)/i)){list.push(m[1]);tasks.set(list);return "Noted: "+m[1]+"."}
+  if(/^(?:(?:show|read|what are) )?(?:my )?(?:tasks|to.?do list|list)$/i.test(s))return list.length?"Your tasks:\n"+show(list):"Your list is clear. Say \u201cadd task\u201d to begin one.";
+  if(m=s.match(/^(?:done|complete|finish|remove)(?: task)?(?: number)? +(\d+|one|two|three|four|five)$/i)){const n=+m[1]||["one","two","three","four","five"].indexOf(m[1].toLowerCase())+1,t=list[n-1];if(!t)return "There is no task with that number.";list.splice(n-1,1);tasks.set(list);return "Struck off: "+t+"."}
+  const go=(url,label,say)=>{link={url,label};return say};
+  const e=encodeURIComponent;
+  if(m=s.match(/^(?:play) +(.+?)(?: on youtube)?$/i))return go("https://www.youtube.com/results?search_query="+e(m[1]),"Open YouTube","Tap below to play "+m[1]+".");
+  if(m=s.match(/^(?:search(?: for)?|google) +(.+)/i))return go("https://www.google.com/search?q="+e(m[1]),"Open search","Your search is ready below.");
+  if(m=s.match(/^(?:navigate to|directions to|take me to) +(.+)/i))return go("https://maps.apple.com/?daddr="+e(m[1]),"Open Maps","The route to "+m[1]+" is ready below.");
+  return null;
+}
+function local(q){
+  const s=q.toLowerCase().trim().replace(/[?.!]+$/,""),now=new Date();
+  let m=s.match(/(?:timer (?:for )?|remind me in )(\d{1,4}) ?(second|sec|minute|min|hour)/);
+  if(m){const n=+m[1],unit=m[2][0]==="s"?1:m[2][0]==="h"?3600:60,word=unit===1?"second":unit===60?"minute":"hour";
+    setTimeout(()=>{chime();const line=`Your ${n}-${word} timer has concluded.`;bubble("assistant",line);speak(line)},Math.min(n*unit,86400)*1000);
+    return `Very good. ${n} ${word}${n===1?"":"s"}, starting now. Do keep this page open.`}
+  if(/until midnight/.test(s)){const end=new Date(now);end.setHours(24,0,0,0);const mins=Math.ceil((end-now)/60000);
+    return `${Math.floor(mins/60)} hours and ${mins%60} minutes until midnight.`+(now.getMonth()===11&&now.getDate()===31?" And with it, the New Year.":"")}
+  if(/^(what('s| is) the time|what time is it|time)$/.test(s))return "It is "+now.toLocaleTimeString("en-GB",{hour:"numeric",minute:"2-digit",hour12:true})+".";
+  if(/^(what('s| is) (the date|today's date)|what day is it|date)$/.test(s))return "Today is "+now.toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric"})+".";
+  m=s.replace(/^(what('s| is)|calculate)\s+/,"").replace(/[x×]/g,"*").replace(/÷/g,"/").replace(/,/g,"");
+  if(/^[\d\s.+\-*/()]+$/.test(m)&&/\d\s*[-+*/]/.test(m)){const v=sum(m);if(v!==null)return "That comes to "+v+"."}
+  return null;
+}
+
+/* ---------- conversation ---------- */
+function remember(q,a){turns.push({role:"user",content:q},{role:"assistant",content:a});turns=turns.slice(-20);store.set(turns)}
+async function ask(q){
+  q=q.trim();if(!q)return;
+  unlock();hush();stopRec();
+  bubble("user",q);
+  link=null;const quick=errand(q)||local(q);
+  if(quick){const d=bubble("assistant",quick);if(link){const a=document.createElement("a");a.href=link.url;a.target="_blank";a.rel="noopener";a.textContent=link.label+" \u2192";a.style.cssText="display:block;margin-top:6px;font-weight:600;color:#5e2028";d.append(a);down()}remember(q,quick);speak(quick);return}
+  const out=bubble("assistant","…");setMode("thinking");
+  const topic=q.replace(/[?.!]+$/,"").replace(/^(?:(?:who|what|where)(?: is| are| was| were|'s)|tell me about|define)\s+(?:(?:a|an|the)\s+)?/i,"");
+  let answer;
+  try{
+    const r=await fetch("https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=1&prop=extracts&exintro=1&explaintext=1&exsentences=2&gsrsearch="+encodeURIComponent(topic));
+    const page=Object.values((await r.json()).query?.pages||{})[0];
+    answer=page&&page.extract?"From Wikipedia, "+page.title+": "+page.extract:"I could find nothing on that. I handle facts, time, sums, timers, tasks, music and directions.";
+  }catch{answer="I cannot reach the library just now. Time, sums, timers and tasks still work."}
+  out.textContent=answer;down();setMode("idle");speak(answer);
+}
+
+/* ---------- controls ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const WAKE=/\b(?:jarvis|jervis|jarvas|jarves)\b[,.!]?\s*/i;
+function hear(text){
+  const m=text.match(WAKE);
+  if(!wake){ask(m?text.slice(m.index+m[0].length)||text:text);return}
+  if(m){const rest=text.slice(m.index+m[0].length).trim();energy=1.4;
+    if(rest){armed=0;ask(rest)}else{armed=Date.now()+9000;bubble("assistant","Yes? I am listening.");speak("Yes?")}}
+  else if(Date.now()<armed){armed=0;ask(text)}
+}
+function listen(){
+  if(!SR){input.focus();status.textContent="Use the microphone key on your keyboard to dictate.";return}
+  if(rec)return;
+  const r=new SR();rec=r;r.lang="en-IN";r.interimResults=true;r.continuous=false;let heard="",failed="",quiet;
+  r.onresult=e=>{heard=[...e.results].map(x=>x[0].transcript).join("");if(!wake||WAKE.test(heard)||Date.now()<armed){setMode("listening",heard);if(WAKE.test(heard))energy=Math.max(energy,1)}
+    clearTimeout(quiet);quiet=setTimeout(()=>r.stop(),1400)};
+  r.onerror=e=>{failed=e.error};
+  r.onend=()=>{clearTimeout(quiet);if(rec!==r)return;rec=null;
+    if(failed==="not-allowed"||failed==="service-not-allowed"||failed==="audio-capture"){sleep();setMode("idle","Microphone unavailable. Allow it, then tap Wake again.");return}
+    if(!busy&&!speaking)setMode("idle");
+    if(heard)hear(heard)};
+  try{r.start();if(!wake)setMode("listening")}catch{rec=null}
+}
+function stopRec(){const r=rec;rec=null;if(r)try{r.abort()}catch{}}
+async function keepAwake(){try{lock=await navigator.wakeLock.request("screen")}catch{}}
+function sleep(){wake=false;armed=0;stopRec();lock&&lock.release().catch(()=>{});lock=null;$("mic").textContent="Wake";$("mic").setAttribute("aria-pressed","false")}
+/* restart the ear whenever he is neither talking nor thinking, so he never hears himself */
+setInterval(()=>{if(speaking&&!speaking.api&&!speechSynthesis.speaking&&!speechSynthesis.pending){speaking=null;setMode("idle")}
+  if(wake&&!rec&&!busy&&!speaking&&!document.hidden)listen()},700);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stopRec();else if(wake)keepAwake()});
+if(SR)$("mic").hidden=false;
+$("mic").onclick=()=>{unlock();if(wake){sleep();setMode("idle");return}
+  hush();stopRec();wake=true;$("mic").textContent="Awake";$("mic").setAttribute("aria-pressed","true");keepAwake();setMode("idle");listen()};
+cv.onclick=()=>{unlock();if(mode==="speaking"){hush();setMode("idle")}else{if(wake)armed=Date.now()+9000;listen()}};
+$("form").onsubmit=e=>{e.preventDefault();const q=input.value;input.value="";ask(q)};
+$("chips").onclick=e=>{const q=e.target.dataset.q;if(q)ask(q)};
+$("key").onclick=()=>{unlock();
+  const k=prompt("Paste your ElevenLabs or OpenAI key. Leave blank to remove it.","");if(k===null)return;
+  cfg.set("jarvis-key",k.trim());if(!k.trim()){cfg.set("jarvis-voice","");setMode("idle","Voice key removed.");return}
+  const v=prompt("Voice ID (ElevenLabs) or voice name (OpenAI). Leave blank for the default.",cfg.get("jarvis-voice"));
+  cfg.set("jarvis-voice",(v||"").trim());speak("Very good. This is how I shall sound.")};
+$("clear").onclick=()=>{hush();turns=[];store.set(turns);log.textContent="";stage.style.height="";setMode("idle")};
+$("voice").onclick=e=>{unlock();voiceOn=!voiceOn;e.target.textContent=voiceOn?"Voice on":"Voice off";e.target.setAttribute("aria-pressed",voiceOn);if(!voiceOn){hush();if(!busy)setMode("idle")}};
+
+function tick(){const n=new Date();$("time").textContent=n.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});$("date").textContent=n.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"})}
+tick();setInterval(tick,1000);
+
+turns.forEach(t=>bubble(t.role,t.content));
+if(!turns.length){const h=new Date().getHours();bubble("assistant",`Good ${h>=5&&h<12?"morning":h>=12&&h<17?"afternoon":"evening"}. I am Jarvis. How may I be of service?`);stage.style.height=""}
+setTimeout(()=>{if(mode==="idle")setMode("idle")},1400);
+
+</script>
+</body>
+</html>
